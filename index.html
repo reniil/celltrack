@@ -1,0 +1,728 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>CellTrack — Cell Tower Triangulation</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Rajdhani:wght@400;500;600;700&display=swap" rel="stylesheet"/>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{
+ --bg:#050810;
+ --surface:#0a0f1a;
+ --panel:#0d1520;
+ --card:#111c2a;
+ --border:#1a2e45;
+ --accent:#00d4ff;
+ --green:#00ff88;
+ --orange:#ff9500;
+ --red:#ff3b5c;
+ --text:#b8d0e8;
+ --muted:#3a5570;
+ --mono:'JetBrains Mono',monospace;
+ --display:'Rajdhani',sans-serif;
+}
+html,body{height:100%;overflow:hidden;background:var(--bg)}
+body{display:flex;flex-direction:column;font-family:var(--display);color:var(--text)}
+
+/* SCANLINES */
+body::before{
+ content:'';position:fixed;inset:0;
+ background:repeating-linear-gradient(0deg,transparent,transparent 3px,rgba(0,0,0,.015) 3px,rgba(0,0,0,.015) 4px);
+ pointer-events:none;z-index:9999
+}
+
+/* HEADER */
+header{
+ display:flex;align-items:center;justify-content:space-between;
+ padding:0 20px;height:50px;
+ background:linear-gradient(90deg,#070c18,#0a1020);
+ border-bottom:1px solid var(--border);
+ flex-shrink:0
+}
+.logo{
+ font-family:var(--mono);font-weight:700;font-size:18px;
+ letter-spacing:6px;color:var(--accent);
+ text-shadow:0 0 20px rgba(0,212,255,.5)
+}
+.logo span{color:var(--green)}
+.hdr-stats{display:flex;gap:20px;align-items:center;font-family:var(--mono);font-size:10px;color:var(--muted)}
+.hdr-stats .live{color:var(--green);display:flex;align-items:center;gap:5px}
+.pulse{width:6px;height:6px;border-radius:50%;background:var(--green);box-shadow:0 0 6px var(--green);animation:pulse 1.5s infinite}
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.3;transform:scale(.8)}}
+.hdr-val{color:var(--text);font-weight:700}
+
+/* LAYOUT */
+.app{display:flex;flex:1;overflow:hidden}
+
+/* SIDEBAR */
+.sidebar{
+ width:310px;flex-shrink:0;
+ background:var(--surface);
+ border-right:1px solid var(--border);
+ display:flex;flex-direction:column;
+ overflow:hidden
+}
+.sb-tabs{display:flex;border-bottom:1px solid var(--border)}
+.sb-tab{
+ flex:1;padding:10px 4px;background:none;border:none;
+ color:var(--muted);font-family:var(--mono);font-size:9px;
+ letter-spacing:2px;cursor:pointer;
+ border-bottom:2px solid transparent;
+ transition:all .15s;text-transform:uppercase
+}
+.sb-tab.on{color:var(--accent);border-bottom-color:var(--accent)}
+.sb-body{overflow-y:auto;flex:1}
+.sb-body::-webkit-scrollbar{width:3px}
+.sb-body::-webkit-scrollbar-thumb{background:var(--border)}
+
+/* SECTIONS */
+.sec{padding:14px 16px;border-bottom:1px solid var(--border)}
+.sec-hd{
+ font-family:var(--mono);font-size:9px;letter-spacing:3px;
+ color:var(--accent);text-transform:uppercase;margin-bottom:12px;
+ display:flex;align-items:center;gap:8px
+}
+.sec-hd::before{content:'';width:3px;height:11px;background:var(--accent);box-shadow:0 0 6px var(--accent);flex-shrink:0}
+
+/* FORM */
+label{display:block;font-family:var(--mono);font-size:9px;letter-spacing:1px;color:var(--muted);margin-bottom:3px}
+input[type=text],input[type=number],select{
+ width:100%;background:#050c14;
+ border:1px solid var(--border);
+ color:var(--green);font-family:var(--mono);font-size:12px;
+ padding:7px 9px;outline:none;border-radius:2px;transition:border-color .2s
+}
+input:focus,select:focus{border-color:var(--accent)}
+select option{background:#050c14}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
+.g3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-bottom:8px}
+.field{display:flex;flex-direction:column;gap:3px}
+
+/* BUTTONS */
+.btn{
+ width:100%;padding:9px;background:transparent;
+ border:1px solid var(--accent);color:var(--accent);
+ font-family:var(--mono);font-size:10px;letter-spacing:2px;
+ cursor:pointer;border-radius:2px;transition:all .15s;
+ text-transform:uppercase;margin-top:6px;position:relative;overflow:hidden
+}
+.btn::after{
+ content:'';position:absolute;inset:0;
+ background:linear-gradient(90deg,transparent,rgba(0,212,255,.1),transparent);
+ transform:translateX(-100%);transition:transform .4s
+}
+.btn:hover::after{transform:translateX(100%)}
+.btn:hover{background:rgba(0,212,255,.08);box-shadow:0 0 12px rgba(0,212,255,.2)}
+.btn:active{transform:scale(.98)}
+.btn:disabled{opacity:.3;cursor:not-allowed;pointer-events:none}
+.btn.g{border-color:var(--green);color:var(--green)}.btn.g:hover{background:rgba(0,255,136,.08)}
+.btn.r{border-color:var(--red);color:var(--red)}.btn.r:hover{background:rgba(255,59,92,.08)}
+.btn.o{border-color:var(--orange);color:var(--orange)}.btn.o:hover{background:rgba(255,149,0,.08)}
+.btn.sm{padding:6px;font-size:9px;letter-spacing:1px;margin-top:4px}
+
+/* TOWER CARDS */
+.tw-card{
+ background:var(--card);border:1px solid var(--border);
+ border-radius:2px;padding:9px 11px;margin-bottom:6px;
+ animation:slideIn .25s ease
+}
+@keyframes slideIn{from{opacity:0;transform:translateX(-10px)}to{opacity:1;transform:translateX(0)}}
+.tw-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}
+.tw-id{font-family:var(--mono);font-size:10px;color:var(--accent);letter-spacing:1px}
+.tw-tech{font-family:var(--mono);font-size:9px;color:var(--muted);background:rgba(0,212,255,.08);padding:1px 5px;border-radius:2px}
+.tw-del{background:none;border:none;color:var(--red);cursor:pointer;font-size:13px;opacity:.5;padding:0 3px}
+.tw-del:hover{opacity:1}
+.tw-coord{font-family:var(--mono);font-size:10px;color:var(--text);margin-bottom:5px}
+.sig-row{display:flex;align-items:center;gap:6px;margin-bottom:3px}
+.sig-lbl{font-family:var(--mono);font-size:9px;color:var(--muted);width:28px}
+.sig-bar{flex:1;height:3px;background:var(--border);border-radius:2px;overflow:hidden}
+.sig-fill{height:100%;border-radius:2px;transition:width .5s}
+.sig-val{font-family:var(--mono);font-size:9px;min-width:38px;text-align:right}
+.tw-extra{font-family:var(--mono);font-size:9px;color:var(--muted);margin-top:3px}
+
+/* RESULT BOX */
+.res-box{
+ background:#030910;border:1px solid var(--green);border-radius:2px;
+ padding:13px;box-shadow:inset 0 0 20px rgba(0,255,136,.04),0 0 15px rgba(0,255,136,.08)
+}
+.res-coords{font-family:var(--mono);font-size:14px;color:var(--green);line-height:2;letter-spacing:1px}
+.res-meta{font-family:var(--mono);font-size:9px;color:var(--muted);margin-top:8px;padding-top:8px;border-top:1px solid var(--border);line-height:1.9}
+.res-hi{color:var(--orange);font-weight:700}
+.btn-row{display:flex;gap:6px}
+.btn-row .btn{flex:1}
+
+/* LOG */
+.log-wrap{max-height:100px;overflow-y:auto}
+.log-wrap::-webkit-scrollbar{width:2px}
+.log-entry{display:flex;gap:7px;font-family:var(--mono);font-size:9px;line-height:1.5;animation:fadeIn .2s}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+.le-ts{color:var(--border);flex-shrink:0}
+.le-ok .le-msg{color:var(--green)}
+.le-err .le-msg{color:var(--red)}
+.le-info .le-msg{color:var(--accent)}
+.le-warn .le-msg{color:var(--orange)}
+
+/* ABOUT BOX */
+.about-box{background:var(--card);border:1px solid var(--border);border-radius:2px;padding:11px;font-family:var(--mono);font-size:9px;color:var(--muted);line-height:1.9}
+.about-box b{color:var(--accent);font-weight:500}
+
+/* HISTORY */
+.hist-row{
+ display:flex;justify-content:space-between;align-items:center;
+ padding:6px 0;border-bottom:1px solid var(--border);
+ font-family:var(--mono);font-size:9px;cursor:pointer;transition:color .15s
+}
+.hist-row:hover{color:var(--accent)}
+.hist-row:last-child{border-bottom:none}
+.hist-ts{color:var(--muted)}
+
+/* MAP */
+.map-col{flex:1;display:flex;flex-direction:column;overflow:hidden;position:relative}
+#map{flex:1}
+.leaflet-container{background:#050810!important}
+.leaflet-tile{filter:brightness(.65) saturate(.5) hue-rotate(180deg)}
+.leaflet-popup-content-wrapper{background:#0d1520;border:1px solid #1a2e45;color:#b8d0e8;box-shadow:0 0 20px rgba(0,0,0,.5)}
+.leaflet-popup-tip{background:#0d1520}
+
+/* BOTTOM BAR */
+.bottom{
+ background:var(--surface);border-top:1px solid var(--border);
+ padding:8px 20px;display:flex;gap:0;flex-shrink:0;
+ font-family:var(--mono);font-size:10px;align-items:center
+}
+.bstat{display:flex;align-items:center;gap:7px;padding:0 16px;border-right:1px solid var(--border)}
+.bstat:first-child{padding-left:0}
+.bstat:last-child{border-right:none}
+.bstat-k{color:var(--muted)}
+.bstat-v{color:var(--text);font-weight:700}
+.bstat-v.good{color:var(--green)}
+.bstat-v.warn{color:var(--orange)}
+
+/* RADAR SVG OVERLAY */
+.radar-badge{
+ position:absolute;bottom:60px;right:16px;width:72px;height:72px;
+ pointer-events:none;z-index:900;opacity:.6
+}
+
+/* MODAL */
+.modal-bg{
+ position:fixed;inset:0;background:rgba(0,0,0,.8);
+ z-index:9000;display:flex;align-items:center;justify-content:center
+}
+.modal{
+ background:var(--panel);border:1px solid var(--border);
+ padding:22px;border-radius:3px;width:340px;max-height:80vh;overflow-y:auto
+}
+.modal h3{font-family:var(--mono);font-size:11px;letter-spacing:3px;color:var(--accent);margin-bottom:14px}
+.modal p{font-family:var(--mono);font-size:10px;color:var(--muted);line-height:1.8;margin-bottom:8px}
+.modal code{color:var(--green);background:#030910;padding:2px 5px;border-radius:2px;font-size:10px}
+.modal .warn{color:var(--orange)}
+
+/* EMPTY */
+.empty{font-family:var(--mono);font-size:10px;color:var(--muted);text-align:center;padding:16px 0;line-height:1.8}
+</style>
+</head>
+<body>
+
+<header>
+ <div style="display:flex;align-items:center;gap:14px">
+ <div class="logo">CELL<span>TRACK</span></div>
+ </div>
+ <div class="hdr-stats">
+ <div class="live"><div class="pulse"></div>LIVE</div>
+ <span>TOWERS: <span class="hdr-val" id="hTowers">0</span></span>
+ <span>FIXES: <span class="hdr-val" id="hFixes">0</span></span>
+ <span id="hClock"></span>
+ <button onclick="showHelp()" style="background:none;border:1px solid var(--border);color:var(--muted);font-family:var(--mono);font-size:9px;padding:4px 10px;cursor:pointer;border-radius:2px;letter-spacing:1px">HELP</button>
+ </div>
+</header>
+
+<div class="app">
+
+<div class="sidebar">
+ <div class="sb-tabs">
+ <button class="sb-tab on" onclick="sTab('input',this)">INPUT</button>
+ <button class="sb-tab" onclick="sTab('demo',this)">DEMO</button>
+ <button class="sb-tab" onclick="sTab('hist',this)">HISTORY</button>
+ <button class="sb-tab" onclick="sTab('about',this)">INFO</button>
+ </div>
+
+ <div class="sb-body">
+
+ <div id="tab-input">
+ <div class="sec">
+ <div class="sec-hd">API CONFIG</div>
+ <div class="field" style="margin-bottom:8px">
+ <label>OPENCELLID API KEY</label>
+ <input type="text" id="apiKey" placeholder="pk.xxxxxxxxxxxxxxxxxxxxxxxx"/>
+ </div>
+ <div class="about-box" style="font-size:9px">
+ Free key → <b>opencellid.org</b><br>
+ Without key: simulated positions
+ </div>
+ </div>
+
+ <div class="sec">
+ <div class="sec-hd">TOWER DATA</div>
+ <div class="g2">
+ <div class="field"><label>MCC</label><input type="number" id="mcc" value="621"/></div>
+ <div class="field"><label>MNC</label><input type="number" id="mnc" value="20"/></div>
+ </div>
+ <div class="g2">
+ <div class="field"><label>LAC</label><input type="number" id="lac" placeholder="1001"/></div>
+ <div class="field"><label>CELL ID</label><input type="number" id="cid" placeholder="44210"/></div>
+ </div>
+ <div class="g3">
+ <div class="field"><label>RSSI dBm</label><input type="number" id="rssi" value="-70"/></div>
+ <div class="field"><label>TA (0-63)</label><input type="number" id="ta" value="0" min="0" max="63"/></div>
+ <div class="field"><label>TECH</label>
+ <select id="tech">
+ <option>LTE</option><option>GSM</option><option>WCDMA</option><option>NR5G</option>
+ </select>
+ </div>
+ </div>
+ <button class="btn" onclick="addTower()">+ ADD TOWER</button>
+ </div>
+
+ <div class="sec">
+ <div class="sec-hd">ACTIVE TOWERS (<span id="tCnt">0</span>)</div>
+ <div id="towerList"><div class="empty">No towers added yet.<br>Enter LAC + Cell ID above.</div></div>
+ <button class="btn g" id="triBtn" disabled onclick="doTri()">TRIANGULATE</button>
+ <button class="btn r sm" onclick="clearAll()">CLEAR ALL</button>
+ </div>
+
+ <div class="sec" id="resSec" style="display:none">
+ <div class="sec-hd">ESTIMATED POSITION</div>
+ <div class="res-box">
+ <div class="res-coords" id="resCoords"></div>
+ <div class="res-meta" id="resMeta"></div>
+ </div>
+ <div class="btn-row" style="margin-top:6px">
+ <button class="btn sm" onclick="copyCoords()">COPY</button>
+ <button class="btn sm o" onclick="exportCSV()">CSV</button>
+ </div>
+ </div>
+
+ <div class="sec">
+ <div class="sec-hd">SYSTEM LOG</div>
+ <div class="log-wrap" id="logEl"></div>
+ </div>
+ </div>
+
+ <div id="tab-demo" style="display:none">
+ <div class="sec">
+ <div class="sec-hd">SIMULATION CONFIG</div>
+ <div class="field" style="margin-bottom:8px">
+ <label>NUMBER OF TOWERS</label>
+ <input type="number" id="demoN" value="3" min="2" max="5"/>
+ </div>
+ <div class="field" style="margin-bottom:10px">
+ <label>ENVIRONMENT SCENARIO</label>
+ <select id="demoScen">
+ <option value="urban">Urban — Dense, High Accuracy</option>
+ <option value="suburban">Suburban — Moderate</option>
+ <option value="rural">Rural — Sparse, Low Accuracy</option>
+ </select>
+ </div>
+ <button class="btn o" onclick="runDemo()">RUN SIMULATION</button>
+ </div>
+ <div class="sec">
+ <div class="sec-hd">HOW TO GET REAL DATA</div>
+ <div class="about-box">
+ <b>Android:</b><br>
+ Dial <code>*#*#4636#*#*</code><br>
+ → Phone Information<br>
+ → Note MCC, MNC, Cell ID, RSSI<br><br>
+ <b>iOS:</b><br>
+ Use <code>CellMapper</code> app<br>
+ or <code>Network Cell Info Lite</code><br><br>
+ <b>Move to 3+ locations</b> and add one tower per location for best accuracy.
+ </div>
+ </div>
+ </div>
+
+ <div id="tab-hist" style="display:none">
+ <div class="sec">
+ <div class="sec-hd">FIX HISTORY</div>
+ <div id="histList"><div class="empty">No fixes computed yet.</div></div>
+ <button class="btn sm o" id="expBtn" disabled onclick="exportCSV()">EXPORT ALL CSV</button>
+ </div>
+ </div>
+
+ <div id="tab-about" style="display:none">
+ <div class="sec">
+ <div class="sec-hd">ALGORITHM</div>
+ <div class="about-box">
+ <b>Primary: RSSI Weighted Centroid</b><br>
+ Weight = 10^((RSSI+100)/20)<br>
+ Stronger signal → more weight<br><br>
+ <b>With Timing Advance: Hybrid Mode</b><br>
+ TA × 78m = distance from tower<br>
+ Blend: 60% RSSI + 40% TA<br><br>
+ <b>Accuracy Estimate:</b><br>
+ Derived from tower spread + avg range
+ </div>
+ </div>
+ <div class="sec">
+ <div class="sec-hd">EXPECTED ACCURACY</div>
+ <div class="about-box">
+ <b>Urban (3+ towers):</b> 100–500m<br>
+ <b>Suburban:</b> 500m–2km<br>
+ <b>Rural:</b> 2–10km<br><br>
+ <b>With GPS:</b> 3–10m<br>
+ <b>Cell towers alone:</b> limited by tower density
+ </div>
+ </div>
+ <div class="sec">
+ <div class="sec-hd">DATA SOURCES</div>
+ <div class="about-box">
+ <b>opencellid.org</b> — largest open cell tower DB<br>
+ Free tier: 1000 req/day<br><br>
+ <b>Mozilla Location Services</b> — alternative<br>
+ URL: location.services.mozilla.com<br><br>
+ <b>Map tiles:</b> CartoDB Dark Matter<br>
+ via OpenStreetMap data
+ </div>
+ </div>
+ <div class="sec">
+ <div class="sec-hd">LEGAL NOTICE</div>
+ <div class="about-box" style="border-color:rgba(255,59,92,.3)">
+ <span style="color:var(--red)">⚠ IMPORTANT</span><br>
+ Only track devices you own or have explicit written consent to monitor.<br><br>
+ Unauthorized tracking is illegal in virtually all jurisdictions and may result in criminal prosecution.
+ </div>
+ </div>
+ </div>
+
+ </div>
+</div>
+
+<div class="map-col">
+ <div id="map"></div>
+
+ <svg class="radar-badge" viewBox="0 0 72 72" xmlns="http://www.w3.org/2000/svg">
+ <circle cx="36" cy="36" r="34" fill="none" stroke="rgba(0,212,255,.15)" stroke-width="1"/>
+ <circle cx="36" cy="36" r="24" fill="none" stroke="rgba(0,212,255,.1)" stroke-width="1"/>
+ <circle cx="36" cy="36" r="13" fill="none" stroke="rgba(0,212,255,.08)" stroke-width="1"/>
+ <line x1="36" y1="2" x2="36" y2="70" stroke="rgba(0,212,255,.08)" stroke-width="1"/>
+ <line x1="2" y1="36" x2="70" y2="36" stroke="rgba(0,212,255,.08)" stroke-width="1"/>
+ <g style="transform-origin:36px 36px;animation:rspin 2.5s linear infinite">
+ <line x1="36" y1="36" x2="36" y2="4" stroke="rgba(0,212,255,.9)" stroke-width="1.5"/>
+ <path d="M36,4 A32,32 0 0,1 65,46" fill="rgba(0,212,255,.08)" stroke="none"/>
+ </g>
+ <circle cx="36" cy="36" r="2.5" fill="#00d4ff" opacity=".9"/>
+ <style>@keyframes rspin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}</style>
+ </svg>
+
+ <div class="bottom">
+ <div class="bstat"><span class="bstat-k">TOWERS</span><span class="bstat-v" id="bTow">0</span></div>
+ <div class="bstat"><span class="bstat-k">FIX STATUS</span><span class="bstat-v" id="bStat">NO FIX</span></div>
+ <div class="bstat"><span class="bstat-k">METHOD</span><span class="bstat-v" id="bMeth">—</span></div>
+ <div class="bstat"><span class="bstat-k">ACCURACY</span><span class="bstat-v warn" id="bAcc">—</span></div>
+ <div class="bstat"><span class="bstat-k">FIXES</span><span class="bstat-v good" id="bFix">0</span></div>
+ <div class="bstat" style="flex:1;justify-content:flex-end;border-right:none"><span class="bstat-k">LAST FIX</span><span class="bstat-v" id="bLast">—</span></div>
+ </div>
+</div>
+
+</div>
+
+<div id="helpModal" class="modal-bg" style="display:none" onclick="if(event.target===this)this.style.display='none'">
+ <div class="modal">
+ <h3>CELLTRACK — QUICK START</h3>
+ <p><b style="color:var(--accent)">1. Get API Key</b><br>Register free at <code>opencellid.org</code> and paste your key in the API CONFIG field. Without it, tower positions are simulated.</p>
+ <p><b style="color:var(--accent)">2. Get Tower Data From Your Phone</b><br>Android: dial <code>*#*#4636#*#*</code> → Phone Information to see your current MCC, MNC, LAC, Cell ID and signal strength.</p>
+ <p><b style="color:var(--accent)">3. Add Multiple Towers</b><br>Move to 2–3 different locations and add one tower entry per location. More towers = better accuracy.</p>
+ <p><b style="color:var(--accent)">4. Triangulate</b><br>Click <code>TRIANGULATE</code>. Your estimated position appears on the map with an accuracy circle.</p>
+ <p><b style="color:var(--accent)">5. Try Demo First</b><br>Use the DEMO tab to run a simulated triangulation with no setup needed.</p>
+ <p class="warn">⚠ Only track devices you own or have consent to monitor. Unauthorized tracking is illegal.</p>
+ <button class="btn" style="margin-top:10px" onclick="document.getElementById('helpModal').style.display='none'">CLOSE</button>
+ </div>
+</div>
+
+<script>
+const towers=[], history=[];
+let map, tMarkers=[], circles=[], posM=null, posC=null, fixCnt=0, curFix=null;
+
+map = L.map('map',{zoomControl:true}).setView([4.8156,7.0498],12);
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{
+ attribution:'© OpenStreetMap © CARTO',subdomains:'abcd',maxZoom:19
+}).addTo(map);
+
+function tIcon(i){
+ return L.divIcon({
+ html:'<div style="width:24px;height:24px;border:1.5px solid #00d4ff;border-radius:50%;background:rgba(0,212,255,.12);display:flex;align-items:center;justify-content:center;font-family:JetBrains Mono,monospace;font-size:9px;color:#00d4ff;font-weight:700;box-shadow:0 0 10px rgba(0,212,255,.4)">'+(i+1)+'</div>',
+ className:'',iconAnchor:[12,12]
+ });
+}
+const pIcon = L.divIcon({
+ html:'<div style="width:28px;height:28px;border:2px solid #00ff88;border-radius:50%;background:rgba(0,255,136,.12);display:flex;align-items:center;justify-content:center;font-size:14px;color:#00ff88;box-shadow:0 0 20px rgba(0,255,136,.5)">◉</div>',
+ className:'',iconAnchor:[14,14]
+});
+
+function log(msg,t='info'){
+ const el=document.getElementById('logEl');
+ const ts=new Date().toLocaleTimeString('en',{hour12:false});
+ const d=document.createElement('div');
+ d.className='log-entry le-'+t;
+ d.innerHTML='<span class="le-ts">'+ts+'</span><span class="le-msg">'+msg+'</span>';
+ el.prepend(d);
+ while(el.children.length>40) el.removeChild(el.lastChild);
+}
+
+function haversine(la1,lo1,la2,lo2){
+ const R=6371000,dLa=(la2-la1)*Math.PI/180,dLo=(lo2-lo1)*Math.PI/180;
+ const a=Math.sin(dLa/2)**2+Math.cos(la1*Math.PI/180)*Math.cos(la2*Math.PI/180)*Math.sin(dLo/2)**2;
+ return R*2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));
+}
+
+function sigColor(r){return r>=-65?'#00ff88':r>=-80?'#ff9500':'#ff3b5c'}
+function sigW(r){return Math.max(5,Math.min(100,100+r+10))+'%'}
+
+function sTab(name,el){
+ ['input','demo','hist','about'].forEach(t=>{
+ document.getElementById('tab-'+t).style.display=t===name?'block':'none';
+ });
+ document.querySelectorAll('.sb-tab').forEach(b=>b.classList.remove('on'));
+ el.classList.add('on');
+}
+
+function render(){
+ const n=towers.length;
+ document.getElementById('tCnt').textContent=n;
+ document.getElementById('hTowers').textContent=n;
+ document.getElementById('bTow').textContent=n;
+ document.getElementById('triBtn').disabled=n<2;
+ const el=document.getElementById('towerList');
+ if(!n){el.innerHTML='<div class="empty">No towers added yet.<br>Enter LAC + Cell ID above.</div>';return;}
+ el.innerHTML=towers.map((t,i)=>{
+ return '<div class="tw-card">'+
+ '<div class="tw-top"><span class="tw-id">TWR-'+String(i+1).padStart(2,'0')+'</span>'+
+ '<span class="tw-tech">'+t.tech+'</span><button class="tw-del" onclick="rmTower('+i+')">✕</button></div>'+
+ '<div class="tw-coord">'+t.lat.toFixed(5)+', '+t.lon.toFixed(5)+'</div>'+
+ '<div class="sig-row"><span class="sig-lbl">RSSI</span><div class="sig-bar"><div class="sig-fill" style="width:'+sigW(t.rssi)+';background:'+sigColor(t.rssi)+'"></div></div>'+
+ '<span class="sig-val" style="color:'+sigColor(t.rssi)+'">'+t.rssi+'dBm</span></div>'+
+ (t.ta>0?'<div class="tw-extra">TA:'+t.ta+' → ~'+Math.round(t.ta*78)+'m range | LAC:'+t.lac+' CID:'+t.cid+'</div>':'<div class="tw-extra">LAC:'+t.lac+' | CID:'+t.cid+' | MCC:'+t.mcc+' MNC:'+t.mnc+'</div>')+
+ '</div>';
+ }).join('');
+}
+
+function refreshMap(){
+ tMarkers.forEach(m=>map.removeLayer(m));
+ circles.forEach(c=>map.removeLayer(c));
+ tMarkers=[];circles=[];
+ towers.forEach((t,i)=>{
+ const m=L.marker([t.lat,t.lon],{icon:tIcon(i)}).addTo(map);
+ m.bindPopup('<div style="font-family:JetBrains Mono,monospace;font-size:11px;line-height:1.7">'+
+ '<b style="color:#00d4ff">TOWER-'+(i+1)+' ['+t.tech+']</b><br>'+
+ 'LAT: '+t.lat.toFixed(5)+'<br>LNG: '+t.lon.toFixed(5)+'<br>'+
+ 'MCC:'+t.mcc+' MNC:'+t.mnc+'<br>LAC:'+t.lac+' CID:'+t.cid+'<br>'+
+ 'RSSI: '+t.rssi+' dBm<br>'+
+ (t.ta>0?'TA: '+t.ta+' (~'+Math.round(t.ta*78)+'m)':'')+
+ '</div>');
+ tMarkers.push(m);
+ const rng=t.ta>0?t.ta*78+300:(t.range||1200);
+ const c=L.circle([t.lat,t.lon],{
+ radius:rng,color:'#00d4ff',weight:.8,
+ fillColor:'#00d4ff',fillOpacity:.03,dashArray:'4,8'
+ }).addTo(map);
+ circles.push(c);
+ });
+}
+
+async function addTower(){
+ const mcc=document.getElementById('mcc').value||'621';
+ const mnc=document.getElementById('mnc').value||'20';
+ const lac=document.getElementById('lac').value.trim();
+ const cid=document.getElementById('cid').value.trim();
+ const rssi=parseFloat(document.getElementById('rssi').value)||-70;
+ const ta=parseInt(document.getElementById('ta').value)||0;
+ const tech=document.getElementById('tech').value;
+ const key=document.getElementById('apiKey').value.trim();
+
+ if(!lac||!cid){log('LAC and Cell ID are required','err');return;}
+
+ if(key){
+ log('Querying OpenCelliD: LAC='+lac+' CID='+cid,'info');
+ try{
+ const r=await fetch('https://opencellid.org/cell/get?key='+key+'&mcc='+mcc+'&mnc='+mnc+'&lac='+lac+'&cellid='+cid+'&format=json');
+ const d=await r.json();
+ if(d.lat){
+ push({lat:+d.lat,lon:+d.lon,range:+d.range||1200,rssi,ta,lac,cid,mcc,mnc,tech});
+ log('Tower resolved: '+(+d.lat).toFixed(4)+', '+(+d.lon).toFixed(4),'ok');
+ }else{
+ log('Tower not found: '+(d.error||'not in database'),'err');
+ }
+ }catch(e){log('API error: '+e.message,'err');}
+ } else {
+ const base=towers.length?towers[towers.length-1]:{lat:4.8156,lon:7.0498};
+ const lat=base.lat+(Math.random()-.5)*.06;
+ const lon=base.lon+(Math.random()-.5)*.06;
+ const range=ta>0?ta*78+300:900+Math.random()*1500;
+ push({lat,lon,range,rssi,ta,lac,cid,mcc,mnc,tech});
+ log('No API key — simulated position used','warn');
+ }
+}
+
+function push(t){
+ towers.push(t);
+ refreshMap();
+ render();
+ if(towers.length===1) map.setView([t.lat,t.lon],13);
+}
+
+function rmTower(i){
+ towers.splice(i,1);
+ refreshMap();
+ render();
+ log('Tower '+(i+1)+' removed','warn');
+}
+
+function clearAll(){
+ towers.length=0;
+ tMarkers.forEach(m=>map.removeLayer(m));
+ circles.forEach(c=>map.removeLayer(c));
+ tMarkers=[];circles=[];
+ if(posM){map.removeLayer(posM);posM=null;}
+ if(posC){map.removeLayer(posC);posC=null;}
+ document.getElementById('resSec').style.display='none';
+ document.getElementById('bStat').textContent='NO FIX';
+ document.getElementById('bMeth').textContent='—';
+ document.getElementById('bAcc').textContent='—';
+ document.getElementById('bLast').textContent='—';
+ render();
+ log('All data cleared','err');
+}
+
+function doTri(){
+ if(towers.length<2){log('Need at least 2 towers','err');return;}
+
+ const wR=towers.map(t=>Math.pow(10,(t.rssi+100)/20));
+ const wT=wR.reduce((a,b)=>a+b,0);
+ const latR=towers.reduce((s,t,i)=>s+t.lat*wR[i],0)/wT;
+ const lonR=towers.reduce((s,t,i)=>s+t.lon*wR[i],0)/wT;
+
+ const hasTA=towers.some(t=>t.ta>0);
+ let latF=latR,lonF=lonR,meth='RSSI Weighted Centroid';
+
+ if(hasTA){
+ const wA=towers.map(t=>t.ta>0?1/(t.ta*78+100):1/600);
+ const wAt=wA.reduce((a,b)=>a+b,0);
+ const latA=towers.reduce((s,t,i)=>s+t.lat*wA[i],0)/wAt;
+ const lonA=towers.reduce((s,t,i)=>s+t.lon*wA[i],0)/wAt;
+ latF=latR*.6+latA*.4;
+ lonF=lonR*.6+lonA*.4;
+ meth='RSSI + TA Hybrid';
+ }
+
+ const avgRng=towers.reduce((s,t)=>s+(t.ta>0?t.ta*78+300:(t.range||1200)),0)/towers.length;
+ const spread=Math.sqrt(towers.reduce((s,t)=>s+Math.pow(haversine(t.lat,t.lon,latF,lonF),2),0)/towers.length);
+ const acc=Math.round(Math.max(50,Math.min(avgRng*1.2,spread*.8)));
+
+ if(posM) map.removeLayer(posM);
+ if(posC) map.removeLayer(posC);
+ posM=L.marker([latF,lonF],{icon:pIcon}).addTo(map);
+ posM.bindPopup('<div style="font-family:JetBrains Mono,monospace;font-size:11px;line-height:1.8">'+
+ '<b style="color:#00ff88">ESTIMATED POSITION</b><br>'+
+ 'LAT: '+latF.toFixed(6)+'<br>LON: '+lonF.toFixed(6)+'<br>'+
+ 'Accuracy: ~'+acc+'m<br>Method: '+meth+
+ '</div>').openPopup();
+ posC=L.circle([latF,lonF],{
+ radius:acc,color:'#00ff88',weight:1,fillColor:'#00ff88',fillOpacity:.06,dashArray:'5,6'
+ }).addTo(map);
+ map.flyTo([latF,lonF],13,{duration:1.2});
+
+ fixCnt++;
+ curFix={lat:latF,lon:lonF,acc,meth,towers:towers.length,ts:new Date()};
+ history.unshift({...curFix});
+
+ document.getElementById('resSec').style.display='block';
+ document.getElementById('resCoords').textContent='LAT: '+latF.toFixed(6)+'\nLON: '+lonF.toFixed(6)+'°';
+ document.getElementById('resMeta').innerHTML=
+ 'EST. ACCURACY: <span class="res-hi">~'+acc+'m</span><br>'+
+ 'TOWERS USED: '+towers.length+'<br>METHOD: '+meth+'<br>'+
+ 'TIME: '+curFix.ts.toLocaleTimeString();
+ document.getElementById('bStat').textContent=latF.toFixed(4)+','+lonF.toFixed(4);
+ document.getElementById('bMeth').textContent=meth.split(' ')[0];
+ document.getElementById('bAcc').textContent='~'+acc+'m';
+ document.getElementById('bFix').textContent=fixCnt;
+ document.getElementById('hFixes').textContent=fixCnt;
+ document.getElementById('bLast').textContent=curFix.ts.toLocaleTimeString('en',{hour12:false});
+ document.getElementById('expBtn').disabled=false;
+
+ renderHist();
+ log('Fix: '+latF.toFixed(5)+','+lonF.toFixed(5)+' ±'+acc+'m ['+meth+']','ok');
+}
+
+function renderHist(){
+ const el=document.getElementById('histList');
+ if(!history.length){el.innerHTML='<div class="empty">No fixes yet.</div>';return;}
+ el.innerHTML=history.map((h,i)=>{
+ return '<div class="hist-row" onclick="map.flyTo(['+h.lat+','+h.lon+'],14)">'+
+ '<span>'+h.lat.toFixed(4)+', '+h.lon.toFixed(4)+' <span style="color:var(--muted)">±'+h.acc+'m</span></span>'+
+ '<span class="hist-ts">'+h.ts.toLocaleTimeString('en',{hour12:false})+'</span>'+
+ '</div>';
+ }).join('');
+}
+
+function copyCoords(){
+ if(!curFix) return;
+ navigator.clipboard.writeText(curFix.lat.toFixed(6)+', '+curFix.lon.toFixed(6))
+ .then(()=>log('Coordinates copied to clipboard','ok'))
+ .catch(()=>log('Copy failed — try manually','err'));
+}
+
+function exportCSV(){
+ if(!history.length){log('No fixes to export','warn');return;}
+ const rows=['lat,lon,accuracy_m,method,towers,timestamp'];
+ history.forEach(h=>rows.push(h.lat+','+h.lon+','+h.acc+',"'+h.meth+'",'+h.towers+','+h.ts.toISOString()));
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([rows.join('\n')],{type:'text/csv'}));
+ a.download='celltrack_export.csv';
+ a.click();
+ log('Exported '+history.length+' fix(es) to CSV','ok');
+}
+
+async function runDemo(){
+ clearAll();
+ sTab('input', document.querySelector('.sb-tab'));
+ document.querySelectorAll('.sb-tab')[0].classList.add('on');
+
+ const n=parseInt(document.getElementById('demoN').value)||3;
+ const sc=document.getElementById('demoScen').value;
+ const spread=sc==='urban'?.022:sc==='suburban'?.055:.14;
+ const rssiBase=sc==='urban'?-60:sc==='suburban'?-73:-84;
+ const center={lat:4.8156,lon:7.0498};
+ log('Starting '+sc+' simulation with '+n+' towers','info');
+
+ for(let i=0;i<n;i++){
+ await new Promise(r=>setTimeout(r,550));
+ const ang=(i/n)*2*Math.PI+(Math.random()-.5)*.4;
+ const dist=spread*(0.5+Math.random()*.9);
+ const lat=center.lat+Math.sin(ang)*dist;
+ const lon=center.lon+Math.cos(ang)*dist;
+ const rssi=rssiBase+Math.round((Math.random()-.5)*14);
+ const ta=sc==='urban'?Math.floor(Math.random()*10):sc==='suburban'?Math.floor(Math.random()*22):Math.floor(Math.random()*42);
+ push({lat,lon,range:ta*78+400+Math.random()*600,rssi,ta,lac:'100'+(i+1),cid:'4421'+i,mcc:'621',mnc:'20',tech:'LTE'});
+ log('Tower '+(i+1)+'/'+n+' acquired [RSSI:'+rssi+'dBm TA:'+ta+']','ok');
+ }
+ map.setView([center.lat,center.lon],13);
+ await new Promise(r=>setTimeout(r,600));
+ log('Running trilateration...','info');
+ await new Promise(r=>setTimeout(r,500));
+ doTri();
+}
+
+function showHelp(){document.getElementById('helpModal').style.display='flex';}
+
+setInterval(()=>{
+ document.getElementById('hClock').textContent=new Date().toLocaleTimeString('en',{hour12:false});
+},1000);
+
+log('CellTrack v2.0 initialized','ok');
+log('Add towers manually or use DEMO tab','info');
+</script>
+</body>
+</html>
